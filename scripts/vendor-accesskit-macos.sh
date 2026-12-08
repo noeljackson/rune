@@ -12,8 +12,8 @@
 # subviews (such as an embedded WKWebView) in accessibilityChildren, accessibilityHitTest:, and
 # accessibilityFocusedUIElement alongside AccessKit's own tree). Run it when
 # AccessKit is bumped, then build: a patch that no longer applies fails here, and the change goes
-# back in by hand. If upstream AccessKit takes the change, delete vendor/accesskit_macos and its
-# `[patch.crates-io]` entry instead.
+# back in by hand. If upstream AccessKit takes the change, delete vendor/accesskit_macos and point
+# `crates/rune/Cargo.toml` back at the crates.io release instead.
 # Usage: scripts/vendor-accesskit-macos.sh <version>     e.g. scripts/vendor-accesskit-macos.sh 0.27.2
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
