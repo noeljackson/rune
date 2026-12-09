@@ -25,7 +25,7 @@ pub(super) struct Uploads {
     /// sealed when it's submitted. Apart from `staging`, whose `submit` would seal them early.
     frame_writes: Option<Staging>,
     /// The instance buffer's contents, so a frame writes only the span that changed.
-    instances: Vec<Instance>,
+    pub(super) instances: Vec<Instance>,
     /// Whether `instances` holds the last `prepare_ui` frame (false initially, after `prepare`, or after `forget_instances`).
     ui_instances_valid: bool,
     /// Whether `image_batches`, `effects` and `has_layers` were made from `instances`: false
@@ -54,6 +54,8 @@ pub(super) struct Uploads {
     promoted: Vec<Instance>,
     /// Conservative front-to-back opaque-occluder map for skipping hidden draw subranges.
     pub(super) occlusion: occlude::Occlusion,
+    /// Opt-in emitted-draw and upload telemetry for the compact gray-glyph measurement gate.
+    pub(super) glyph_pack: draw::GlyphPackRecorder,
     gauge: procwatch::Lease,
     #[cfg(test)]
     pub(super) globals_writes: u64,
@@ -64,7 +66,7 @@ pub(super) struct Uploads {
 impl Default for Uploads {
     fn default() -> Uploads {
         static UPLOADS_GAUGE: procwatch::Gauge = procwatch::Gauge::heap("rune.render.uploads");
-        Uploads { staging: None, frame_writes: None, instances: Vec::new(), ui_instances_valid: false, batched: false, has_layers: false, viewport: AtomicU64::new(u64::MAX), srgb: None, lost: (0, 0), next: None, held_paint: None, patched: false, atlas_rect: Vec::new(), lists: Vec::new(), promoted: Vec::new(), occlusion: occlude::Occlusion::default(), gauge: procwatch::Lease::empty(&UPLOADS_GAUGE),
+        Uploads { staging: None, frame_writes: None, instances: Vec::new(), ui_instances_valid: false, batched: false, has_layers: false, viewport: AtomicU64::new(u64::MAX), srgb: None, lost: (0, 0), next: None, held_paint: None, patched: false, atlas_rect: Vec::new(), lists: Vec::new(), promoted: Vec::new(), occlusion: occlude::Occlusion::default(), glyph_pack: draw::GlyphPackRecorder::default(), gauge: procwatch::Lease::empty(&UPLOADS_GAUGE),
             #[cfg(test)] globals_writes: 0, #[cfg(test)] batch_runs: 0 }
     }
 }
@@ -705,6 +707,8 @@ impl Renderer {
             return true;
         }
         self.uploads.held_paint = next.map(|n| n.0);
+        let before_staging = self.uploads.glyph_pack.is_enabled().then(|| staging.stats());
+        let mut uploaded = (0u64, 0u64);
         let (held, scratch) = (&mut self.uploads.instances, &mut self.uploads.promoted);
         let (prev_inst_cap, prev_promoted_cap) = (held.capacity(), scratch.capacity());
         let shared = instances.len().min(held.len());
@@ -721,13 +725,16 @@ impl Renderer {
             };
             let last = (first..end).rfind(differs).map_or(end, |i| i + 1);
             changed = true;
-            rebatch |= Self::join(self.instances.buffer(), held, scratch, staging, instances, &mut open, first..last);
+            rebatch |= Self::join(self.instances.buffer(), held, scratch, staging, instances, &mut open, first..last, &mut uploaded);
         }
-        if instances.len() > shared { changed = true; rebatch |= Self::join(self.instances.buffer(), held, scratch, staging, instances, &mut open, shared..instances.len()); }
-        if let Some(span) = open { rebatch |= Self::write_span(self.instances.buffer(), held, scratch, staging, instances, span); }
+        if instances.len() > shared { changed = true; rebatch |= Self::join(self.instances.buffer(), held, scratch, staging, instances, &mut open, shared..instances.len(), &mut uploaded); }
+        if let Some(span) = open { rebatch |= Self::write_span(self.instances.buffer(), held, scratch, staging, instances, span, &mut uploaded); }
         self.uploads.batched &= !rebatch;
         if changed { self.uploads.occlusion.invalidate(); }
         if self.uploads.instances.capacity() != prev_inst_cap || self.uploads.promoted.capacity() != prev_promoted_cap { self.uploads.sync_gauge(); }
+        if let Some(before) = before_staging {
+            self.record_upload_telemetry(before, staging.stats(), instances, uploaded.0, uploaded.1);
+        }
         matched_ui
     }
 
@@ -738,6 +745,8 @@ impl Renderer {
     /// change there can move one, so patching a rotating glyph's angle (`params[0]`) keeps existing
     /// batches.
     fn write_patched(&mut self, staging: &Staging, instances: &[Instance], patched: &[u32]) {
+        let before_staging = self.uploads.glyph_pack.is_enabled().then(|| staging.stats());
+        let (mut uploaded_spans, mut uploaded_instances) = (0u64, 0u64);
         let (held, scratch) = (&mut self.uploads.instances, &mut self.uploads.promoted);
         let prev_promoted_cap = scratch.capacity();
         debug_assert!(held.iter().zip(instances).enumerate().all(|(n, (h, i))| patched.binary_search(&(n as u32)).is_ok() || same(std::slice::from_ref(h), std::slice::from_ref(i))),
@@ -759,10 +768,32 @@ impl Renderer {
             });
             held[start..end].copy_from_slice(&instances[start..end]);
             image_fast::write_promoted(self.instances.buffer(), staging, scratch, start, &instances[start..end]);
+            uploaded_spans += 1;
+            uploaded_instances += (end - start) as u64;
         }
         self.uploads.batched &= !rebatch;
         if changed { self.uploads.occlusion.invalidate(); }
         if self.uploads.promoted.capacity() != prev_promoted_cap { self.uploads.sync_gauge(); }
+        if let Some(before) = before_staging {
+            self.record_upload_telemetry(before, staging.stats(), instances, uploaded_spans, uploaded_instances);
+        }
+    }
+
+    fn record_upload_telemetry(&self, before: rune_staging::Stats, after: rune_staging::Stats, instances: &[Instance], uploaded_spans: u64, uploaded_instances: u64) {
+        let direct = after.direct.saturating_sub(before.direct);
+        let staged = after.writes.saturating_sub(before.writes).saturating_sub(direct);
+        let mut local = draw::GlyphPackStats::new();
+        local.logical = draw::classify_logical_instances(instances);
+        local.actual_upload_spans = uploaded_spans;
+        local.actual_upload_instances = uploaded_instances;
+        local.actual_upload_bytes = uploaded_instances * draw::WIDE_INSTANCE_BYTES;
+        local.cpu_instances_cap_bytes = (self.uploads.instances.capacity() * std::mem::size_of::<Instance>()) as u64;
+        local.gpu_instances_cap_bytes = self.instances.buffer().size();
+        local.staging_direct_writes = direct;
+        local.staging_staged_writes = staged;
+        self.uploads.glyph_pack.merge(&local);
+        #[cfg(feature = "frame-profile")]
+        super::record_glyph_pack_report(&local);
     }
 
     /// The last `prepare_ui` frame's instances, shared with `Damage` to avoid a duplicate copy.
@@ -780,19 +811,22 @@ impl Renderer {
 
     /// Adds `span` to the open span if it is less than a block past it, or writes the open span
     /// and opens `span`. True if it wrote a span whose `params` changed.
+    #[allow(clippy::too_many_arguments)]
     fn join(buffer: &wgpu::Buffer, held: &mut [Instance], scratch: &mut Vec<Instance>, staging: &Staging, instances: &[Instance],
-        open: &mut Option<std::ops::Range<usize>>, span: std::ops::Range<usize>) -> bool {
+        open: &mut Option<std::ops::Range<usize>>, span: std::ops::Range<usize>, uploaded: &mut (u64, u64)) -> bool {
         match open {
             Some(o) if span.start <= o.end + BLOCK => { o.end = span.end; false }
-            _ => open.replace(span).is_some_and(|o| Self::write_span(buffer, held, scratch, staging, instances, o)),
+            _ => open.replace(span).is_some_and(|o| Self::write_span(buffer, held, scratch, staging, instances, o, uploaded)),
         }
     }
 
     /// Writes `span`, and says whether any instance's `params` or glyph LCD mode changed.
-    fn write_span(buffer: &wgpu::Buffer, held: &mut [Instance], scratch: &mut Vec<Instance>, staging: &Staging, instances: &[Instance], span: std::ops::Range<usize>) -> bool {
+    fn write_span(buffer: &wgpu::Buffer, held: &mut [Instance], scratch: &mut Vec<Instance>, staging: &Staging, instances: &[Instance], span: std::ops::Range<usize>, uploaded: &mut (u64, u64)) -> bool {
         let params = |i: &Instance| bytemuck::cast::<[f32; 4], u128>(i.params);
         let rebatch = held[span.clone()].iter().zip(&instances[span.clone()]).any(|(h, i)| params(h) != params(i) || h.is_lcd_glyph() != i.is_lcd_glyph());
         held[span.clone()].copy_from_slice(&instances[span.clone()]);
+        uploaded.0 += 1;
+        uploaded.1 += span.len() as u64;
         image_fast::write_promoted(buffer, staging, scratch, span.start, &instances[span]);
         rebatch
     }
