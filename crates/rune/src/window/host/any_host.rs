@@ -145,6 +145,9 @@ impl AnyHost for Host {
             .chain(win.and_then(|w| w.first_frame.ready_deadline()))
             .chain(win.and_then(Win::cloak_deadline))
             .chain(self.frame_cap_deadline(now))
+            // Only a window that would paint itself once its ask has starved needs to wake for
+            // it; a covered or minimized one would only turn the loop for nothing.
+            .chain(shown.filter(|w| self.life.uncovered() && !w.minimized()).and_then(Win::redraw_deadline))
             .chain(win.and_then(|w| w.backoff.deadline()))
             .chain(win.filter(|_| shown.is_none()).and_then(|w| w.hidden_pace.deadline()))
             .chain(look_deadline(win, self.life))
@@ -311,13 +314,15 @@ impl Host {
         }
     }
 
-    /// The loop's turn ends: the frame the window wants next is asked for, and on Windows a
-    /// window whose paint the system keeps putting off behind another's paints now (`Redraw`).
+    /// The loop's turn ends: the frame the window wants next is asked for, and a window whose
+    /// asked-for paint the system keeps putting off past `STARVE` paints now (`Redraw`): on
+    /// Windows behind another's paints, on Wayland behind a frame callback the compositor never
+    /// answered.
     fn turn_ends_in_turn(&mut self, event_loop: &ActiveEventLoop, now: Instant) {
         if self.poll_gpu_loss() { return; }
         self.paint_wayland_recovery_if_due(event_loop, now);
         let Some(w) = &self.win else { return };
-        let paints = cfg!(target_os = "windows") && self.life.uncovered() && !w.minimized();
+        let paints = self.life.uncovered() && !w.minimized();
         let (next, effect) = w.advance_redraw(RedrawEvent::TurnEnds { now, paints });
         w.redraw.set(next);
         match effect {
@@ -326,6 +331,9 @@ impl Host {
             RedrawEffect::PaintNow => {
                 #[cfg(target_os = "windows")]
                 crate::platform::win32::drop_paint(&w.window);
+                // The paint winit held back for a frame callback is still owed after this one:
+                // without a reset every later frame would come the same way, unthrottled.
+                if self.wayland { w.window.reset_frame_callback(); }
                 self.paint(event_loop);
                 self.a11y_turn();
             }

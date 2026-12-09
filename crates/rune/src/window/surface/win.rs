@@ -500,6 +500,12 @@ impl Win {
         !cfg!(target_os = "macos") && self.window.is_minimized().unwrap_or(false)
     }
 
+    /// When the loop must turn to see whether the paint the system still owes the window has
+    /// waited long enough to paint itself (`Redraw::deadline`).
+    pub(in crate::window) fn redraw_deadline(&self) -> Option<crate::time::Instant> {
+        self.redraw.get().deadline()
+    }
+
     /// Whether none of the window is on screen, read from AppKit (a prewarm acquisition reads
     /// as visible).
     #[cfg(target_os = "macos")]

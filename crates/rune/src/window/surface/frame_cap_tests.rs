@@ -420,3 +420,40 @@ fn urgent_reset_clear_and_runtime_deadline_clamping() {
     assert!(cap.enabled());
     assert_eq!(cap.request_at(t0 + Duration::from_millis(12)), FrameCapDecision::Allow);
 }
+
+/// winit withholds `RedrawRequested` while a Wayland frame callback is outstanding, and a
+/// compositor that never draws the surface again never answers it. The paint the window asked
+/// for is still owed after the loop turns, so the loop must turn again by `STARVE` and then the
+/// window paints it itself; a window that can't paint (hidden, covered, minimized) keeps
+/// sleeping, and nothing else schedules a wake for it.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn an_asked_paint_the_system_never_delivers_is_painted_after_starve() {
+    use crate::window::surface::redraw::{Redraw, RedrawEffect, RedrawEvent, STARVE};
+
+    let t0 = crate::time::now();
+    let (state, effect) = Redraw::Idle.step(RedrawEvent::Ask(t0));
+    assert_eq!((state, effect), (Redraw::Asked { at: t0 }, RedrawEffect::Request), "the system is asked for the paint");
+    assert_eq!(state.deadline(), Some(t0 + STARVE), "and the loop turns again by the bound");
+
+    // The turn ends before the bound, with the paint still owed: keep waiting.
+    let just_before = t0 + STARVE - Duration::from_millis(1);
+    assert_eq!(state.step(RedrawEvent::TurnEnds { now: just_before, paints: true }), (Redraw::Asked { at: t0 }, RedrawEffect::None));
+    // A window that cannot paint itself now keeps its ask, however long the loop turns.
+    assert_eq!(
+        state.step(RedrawEvent::TurnEnds { now: t0 + Duration::from_secs(60), paints: false }),
+        (Redraw::Asked { at: t0 }, RedrawEffect::None)
+    );
+    // The bound passes on a window that can paint: it paints now, and the ask is spent.
+    let (painting, effect) = state.step(RedrawEvent::TurnEnds { now: t0 + STARVE, paints: true });
+    assert_eq!((painting, effect), (Redraw::Painting, RedrawEffect::PaintNow));
+    assert_eq!(painting.deadline(), None, "a paint in progress owes the loop no turn");
+    assert_eq!(painting.step(RedrawEvent::Painted), (Redraw::Idle, RedrawEffect::None), "and the window rests once it is drawn");
+
+    // A later ask starts its own bound; a paint asked at the turn's end is scheduled by it.
+    let t1 = t0 + Duration::from_secs(5);
+    let (asked, _) = Redraw::Idle.step(RedrawEvent::Ask(t1));
+    assert_eq!(asked.deadline(), Some(t1 + STARVE));
+    #[cfg(any(not(target_os = "macos"), test))]
+    assert_eq!(Redraw::Wants.deadline(), None);
+}

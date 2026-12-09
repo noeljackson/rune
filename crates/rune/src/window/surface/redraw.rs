@@ -13,7 +13,6 @@ use std::time::Duration;
 
 /// How long a window's asked-for paint may wait while the loop turns before the loop paints it
 /// itself: about a frame.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(in crate::window) const STARVE: Duration = Duration::from_millis(16);
 
 /// One window's next frame.
@@ -89,6 +88,16 @@ impl Redraw {
             (Wants, TurnEnds { now, .. }) => (Asked { at: now }, E::Request),
             (Asked { at }, TurnEnds { now, paints: true }) if now >= at + STARVE => (Painting, E::PaintNow),
             (state, TurnEnds { .. }) => (state, E::None),
+        }
+    }
+
+    /// When the loop must turn to see whether an asked-for paint the system still owes the
+    /// window has waited long enough to paint itself (`STARVE`): the system's paint may never
+    /// come, and nothing else would wake the loop. `None` when no paint is owed.
+    pub(in crate::window) fn deadline(self) -> Option<Instant> {
+        match self {
+            Self::Asked { at } => Some(at + STARVE),
+            _ => None,
         }
     }
 
