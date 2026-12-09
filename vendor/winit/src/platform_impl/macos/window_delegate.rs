@@ -1020,6 +1020,9 @@ impl WindowDelegate {
     #[inline]
     pub fn pre_present_notify(&self) {}
 
+    /// No frame callbacks on this platform (`Window::reset_frame_callback`).
+    pub fn reset_frame_callback(&self) {}
+
     pub fn outer_position(&self) -> Result<PhysicalPosition<i32>, NotSupportedError> {
         let position = flip_window_screen_coordinates(self.window().frame());
         Ok(LogicalPosition::new(position.x, position.y).to_physical(self.scale_factor()))

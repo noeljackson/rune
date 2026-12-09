@@ -639,6 +639,30 @@ impl Window {
         self.window.maybe_queue_on_main(|w| w.pre_present_notify());
     }
 
+    /// Drops a frame callback the compositor never answered, so the next
+    /// [`pre_present_notify`](Self::pre_present_notify) requests a fresh one.
+    ///
+    /// While a frame callback is outstanding, [`WindowEvent::RedrawRequested`] is withheld to
+    /// align redraws with the display. A compositor only answers a callback once it has drawn
+    /// the surface, so one requested for a surface that leaves the screen before it is drawn (a
+    /// workspace switch, a move to another output, a fullscreen window covering it, a sleeping
+    /// display) may never be answered, and the window would stop redrawing for good. After
+    /// waiting past a frame interval for a redraw that was asked for and never came, call this
+    /// to let `pre_present_notify` request a new callback for the window's next present.
+    ///
+    /// A callback that does arrive later is ignored.
+    ///
+    /// ## Platform-specific
+    /// - **Wayland:** Forgets the outstanding frame callback, as above.
+    /// - **Android / iOS / X11 / Web / Windows / macOS / Orbital:** No frame callbacks are
+    ///   used, so this does nothing.
+    #[inline]
+    pub fn reset_frame_callback(&self) {
+        let _span = tracing::debug_span!("winit::Window::reset_frame_callback",).entered();
+
+        self.window.maybe_queue_on_main(|w| w.reset_frame_callback());
+    }
+
     /// Reset the dead key state of the keyboard.
     ///
     /// This is useful when a dead key is bound to trigger an action. Then

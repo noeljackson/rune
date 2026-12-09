@@ -161,6 +161,9 @@ impl Window {
     #[inline]
     pub fn pre_present_notify(&self) {}
 
+    /// No frame callbacks on this platform (`Window::reset_frame_callback`).
+    pub fn reset_frame_callback(&self) {}
+
     #[inline]
     pub fn outer_position(&self) -> Result<PhysicalPosition<i32>, NotSupportedError> {
         util::WindowArea::Outer

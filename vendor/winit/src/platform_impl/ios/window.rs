@@ -155,6 +155,9 @@ impl Inner {
 
     pub fn pre_present_notify(&self) {}
 
+    /// No frame callbacks on this platform (`Window::reset_frame_callback`).
+    pub fn reset_frame_callback(&self) {}
+
     pub fn inner_position(&self) -> Result<PhysicalPosition<i32>, NotSupportedError> {
         let safe_area = self.safe_area_screen_space();
         let position =

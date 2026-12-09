@@ -10890,3 +10890,171 @@ index 8e24a4f..868f22e 100644
 +        );
 +    }
 +}
+diff --git a/src/platform_impl/android/mod.rs b/src/platform_impl/android/mod.rs
+index c6a7416f4..3e130249e 100644
+--- a/src/platform_impl/android/mod.rs
++++ b/src/platform_impl/android/mod.rs
+@@ -825,6 +825,9 @@ impl Window {
+ 
+     pub fn pre_present_notify(&self) {}
+ 
++    /// No frame callbacks on this platform (`Window::reset_frame_callback`).
++    pub fn reset_frame_callback(&self) {}
++
+     pub fn inner_position(&self) -> Result<PhysicalPosition<i32>, error::NotSupportedError> {
+         Err(error::NotSupportedError::new())
+     }
+diff --git a/src/platform_impl/ios/window.rs b/src/platform_impl/ios/window.rs
+index be0275952..e25bd00fc 100644
+--- a/src/platform_impl/ios/window.rs
++++ b/src/platform_impl/ios/window.rs
+@@ -155,6 +155,9 @@ impl Inner {
+ 
+     pub fn pre_present_notify(&self) {}
+ 
++    /// No frame callbacks on this platform (`Window::reset_frame_callback`).
++    pub fn reset_frame_callback(&self) {}
++
+     pub fn inner_position(&self) -> Result<PhysicalPosition<i32>, NotSupportedError> {
+         let safe_area = self.safe_area_screen_space();
+         let position =
+diff --git a/src/platform_impl/linux/mod.rs b/src/platform_impl/linux/mod.rs
+index 88d8e5668..b6543161b 100644
+--- a/src/platform_impl/linux/mod.rs
++++ b/src/platform_impl/linux/mod.rs
+@@ -551,6 +551,11 @@ impl Window {
+         x11_or_wayland!(match self; Window(w) => w.pre_present_notify())
+     }
+ 
++    #[inline]
++    pub fn reset_frame_callback(&self) {
++        x11_or_wayland!(match self; Window(w) => w.reset_frame_callback())
++    }
++
+     #[inline]
+     pub fn current_monitor(&self) -> Option<MonitorHandle> {
+         Some(x11_or_wayland!(match self; Window(w) => w.current_monitor()?; as MonitorHandle))
+diff --git a/src/platform_impl/linux/wayland/window/mod.rs b/src/platform_impl/linux/wayland/window/mod.rs
+index 656d12ec5..fcc53dbf0 100644
+--- a/src/platform_impl/linux/wayland/window/mod.rs
++++ b/src/platform_impl/linux/wayland/window/mod.rs
+@@ -310,6 +310,12 @@ impl Window {
+         self.window_state.lock().unwrap().request_frame_callback();
+     }
+ 
++    /// Forgets a frame callback the compositor never answered (`Window::reset_frame_callback`).
++    #[inline]
++    pub fn reset_frame_callback(&self) {
++        self.window_state.lock().unwrap().frame_callback_reset();
++    }
++
+     #[inline]
+     pub fn outer_size(&self) -> PhysicalSize<u32> {
+         let window_state = self.window_state.lock().unwrap();
+diff --git a/src/platform_impl/linux/x11/window.rs b/src/platform_impl/linux/x11/window.rs
+index a4b6b9808..cb60fba4d 100644
+--- a/src/platform_impl/linux/x11/window.rs
++++ b/src/platform_impl/linux/x11/window.rs
+@@ -2032,6 +2032,11 @@ impl UnownedWindow {
+         // TODO timer
+     }
+ 
++    #[inline]
++    pub fn reset_frame_callback(&self) {
++        // X11 has no frame callbacks.
++    }
++
+     #[cfg(feature = "rwh_04")]
+     #[inline]
+     pub fn raw_window_handle_rwh_04(&self) -> rwh_04::RawWindowHandle {
+diff --git a/src/platform_impl/macos/window_delegate.rs b/src/platform_impl/macos/window_delegate.rs
+index b0e6de0e0..ee3d6a540 100644
+--- a/src/platform_impl/macos/window_delegate.rs
++++ b/src/platform_impl/macos/window_delegate.rs
+@@ -1020,6 +1020,9 @@ impl WindowDelegate {
+     #[inline]
+     pub fn pre_present_notify(&self) {}
+ 
++    /// No frame callbacks on this platform (`Window::reset_frame_callback`).
++    pub fn reset_frame_callback(&self) {}
++
+     pub fn outer_position(&self) -> Result<PhysicalPosition<i32>, NotSupportedError> {
+         let position = flip_window_screen_coordinates(self.window().frame());
+         Ok(LogicalPosition::new(position.x, position.y).to_physical(self.scale_factor()))
+diff --git a/src/platform_impl/orbital/window.rs b/src/platform_impl/orbital/window.rs
+index 3e676c365..1ee701669 100644
+--- a/src/platform_impl/orbital/window.rs
++++ b/src/platform_impl/orbital/window.rs
+@@ -192,6 +192,9 @@ impl Window {
+     #[inline]
+     pub fn pre_present_notify(&self) {}
+ 
++    /// No frame callbacks on this platform (`Window::reset_frame_callback`).
++    pub fn reset_frame_callback(&self) {}
++
+     #[inline]
+     pub fn reset_dead_keys(&self) {
+         // TODO?
+diff --git a/src/platform_impl/web/window.rs b/src/platform_impl/web/window.rs
+index 29ca73029..def189ac4 100644
+--- a/src/platform_impl/web/window.rs
++++ b/src/platform_impl/web/window.rs
+@@ -135,6 +135,9 @@ impl Inner {
+ 
+     pub fn pre_present_notify(&self) {}
+ 
++    /// No frame callbacks on this platform (`Window::reset_frame_callback`).
++    pub fn reset_frame_callback(&self) {}
++
+     pub fn outer_position(&self) -> Result<PhysicalPosition<i32>, NotSupportedError> {
+         Ok(self.canvas.borrow().position().to_physical(self.scale_factor()))
+     }
+diff --git a/src/platform_impl/windows/window.rs b/src/platform_impl/windows/window.rs
+index 68e789353..be419d100 100644
+--- a/src/platform_impl/windows/window.rs
++++ b/src/platform_impl/windows/window.rs
+@@ -161,6 +161,9 @@ impl Window {
+     #[inline]
+     pub fn pre_present_notify(&self) {}
+ 
++    /// No frame callbacks on this platform (`Window::reset_frame_callback`).
++    pub fn reset_frame_callback(&self) {}
++
+     #[inline]
+     pub fn outer_position(&self) -> Result<PhysicalPosition<i32>, NotSupportedError> {
+         util::WindowArea::Outer
+diff --git a/src/window.rs b/src/window.rs
+index e0158eff5..06e985c1e 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -639,6 +639,30 @@ impl Window {
+         self.window.maybe_queue_on_main(|w| w.pre_present_notify());
+     }
+ 
++    /// Drops a frame callback the compositor never answered, so the next
++    /// [`pre_present_notify`](Self::pre_present_notify) requests a fresh one.
++    ///
++    /// While a frame callback is outstanding, [`WindowEvent::RedrawRequested`] is withheld to
++    /// align redraws with the display. A compositor only answers a callback once it has drawn
++    /// the surface, so one requested for a surface that leaves the screen before it is drawn (a
++    /// workspace switch, a move to another output, a fullscreen window covering it, a sleeping
++    /// display) may never be answered, and the window would stop redrawing for good. After
++    /// waiting past a frame interval for a redraw that was asked for and never came, call this
++    /// to let `pre_present_notify` request a new callback for the window's next present.
++    ///
++    /// A callback that does arrive later is ignored.
++    ///
++    /// ## Platform-specific
++    /// - **Wayland:** Forgets the outstanding frame callback, as above.
++    /// - **Android / iOS / X11 / Web / Windows / macOS / Orbital:** No frame callbacks are
++    ///   used, so this does nothing.
++    #[inline]
++    pub fn reset_frame_callback(&self) {
++        let _span = tracing::debug_span!("winit::Window::reset_frame_callback",).entered();
++
++        self.window.maybe_queue_on_main(|w| w.reset_frame_callback());
++    }
++
+     /// Reset the dead key state of the keyboard.
+     ///
+     /// This is useful when a dead key is bound to trigger an action. Then
