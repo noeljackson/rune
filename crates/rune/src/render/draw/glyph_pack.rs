@@ -155,7 +155,7 @@ pub(super) fn classify_glyph_instance(
         return GlyphInstanceClass::InvalidOrOtherGlyph;
     }
 
-    if inst.params[2] < 0.0 || inst.params[2].fract() != 0.0 || inst.params[2] > u32::MAX as f32 {
+    if inst.params[2] < 0.0 || inst.params[2].fract() != 0.0 || inst.params[2] >= u32::MAX as f32 {
         return GlyphInstanceClass::InvalidOrOtherGlyph;
     }
     if let Some(page) = expected_page

@@ -607,10 +607,7 @@ static PINNED_DRAWN: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::ato
 #[cfg(feature = "frame-profile")]
 pub(super) fn glyph_pack_env_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| {
-        std::env::var_os("RUNE_GLYPH_PACK_STATS").is_some()
-            || std::env::var_os("RUNE_PINNED").is_some()
-    })
+    *ON.get_or_init(|| std::env::var_os("RUNE_GLYPH_PACK_STATS").is_some())
 }
 
 #[cfg(feature = "frame-profile")]

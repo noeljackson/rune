@@ -278,8 +278,7 @@ impl Renderer {
         let force_split = false;
         #[cfg(feature = "frame-profile")]
         let force_split = pinned_forced() == Some(true);
-        let record_glyph_pack = self.uploads.glyph_pack.is_enabled();
-        let mut local_glyph_pack = GlyphPackStats::new();
+        let mut local_glyph_pack = self.uploads.glyph_pack.is_enabled().then(GlyphPackStats::new);
         let eligible_window_pass = pinned_enabled && self.vertex_entry == "vs";
         let mut bound: Option<&wgpu::RenderPipeline> = None;
         let mut bound_group: Option<BatchBind> = None;
@@ -295,8 +294,8 @@ impl Renderer {
                 if !vertex_bound {
                     pass.set_vertex_buffer(0, self.instances.slice(..));
                     vertex_bound = true;
-                    if record_glyph_pack {
-                        local_glyph_pack.vertex_buffer_binds += 1;
+                    if let Some(stats) = &mut local_glyph_pack {
+                        stats.vertex_buffer_binds += 1;
                     }
                 }
                 if bound_group != Some(*bind_kind) {
@@ -318,8 +317,8 @@ impl Renderer {
                     };
                     pass.set_bind_group(0, bind, &[]);
                     bound_group = Some(*bind_kind);
-                    if record_glyph_pack {
-                        local_glyph_pack.bind_group_binds += 1;
+                    if let Some(stats) = &mut local_glyph_pack {
+                        stats.bind_group_binds += 1;
                     }
                 }
                 let span_len = vis.end - vis.start;
@@ -338,12 +337,12 @@ impl Renderer {
                     if !bound.is_some_and(|b| std::ptr::eq(b, pipeline)) {
                         pass.set_pipeline(pipeline);
                         bound = Some(pipeline);
-                        if record_glyph_pack {
-                            local_glyph_pack.pipeline_binds += 1;
+                        if let Some(stats) = &mut local_glyph_pack {
+                            stats.pipeline_binds += 1;
                         }
                     }
-                    if record_glyph_pack {
-                        local_glyph_pack.record_emitted_draw(
+                    if let Some(stats) = &mut local_glyph_pack {
+                        stats.record_emitted_draw(
                             &self.uploads.instances,
                             run.clone(),
                             slot,
@@ -353,11 +352,13 @@ impl Renderer {
                     }
                     pass.draw(0..4, run);
                 });
-                if record_glyph_pack && span_len > 0 {
+                if let Some(stats) = &mut local_glyph_pack
+                    && span_len > 0
+                {
                     if is_split {
-                        local_glyph_pack.split_spans += 1;
+                        stats.split_spans += 1;
                     } else {
-                        local_glyph_pack.unsplit_spans += 1;
+                        stats.unsplit_spans += 1;
                     }
                 }
                 #[cfg(feature = "frame-profile")]
@@ -369,10 +370,12 @@ impl Renderer {
                 draw_vis(span);
             }
         }
-        if record_glyph_pack && local_glyph_pack.emitted_draws > 0 {
-            self.uploads.glyph_pack.merge(&local_glyph_pack);
+        if let Some(stats) = local_glyph_pack
+            && stats.emitted_draws > 0
+        {
+            self.uploads.glyph_pack.merge(&stats);
             #[cfg(feature = "frame-profile")]
-            super::record_glyph_pack_report(&local_glyph_pack);
+            super::record_glyph_pack_report(&stats);
         }
     }
 

@@ -495,6 +495,10 @@ fn style_table_cap_pass_eligibility_and_invalid_glyph_checks() {
             border: [1.0, 0.0, 0.0, 0.0],
             ..gray_glyph(0.0, 8.0, [1.0; 4])
         },
+        Instance {
+            params: [0.0, KIND_GLYPH, u32::MAX as f32, 1.0],
+            ..gray_glyph(0.0, 8.0, [1.0; 4])
+        },
     ];
     for bad in &bad_cases {
         assert_eq!(
