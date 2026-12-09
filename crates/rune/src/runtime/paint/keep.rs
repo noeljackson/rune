@@ -464,6 +464,7 @@ impl RuntimeCore {
         self.paint.slide_node_opens(i, self.instances.len(), self.env.scale);
         if !self.paint.keep.recording { return; }
         let (own, keep) = scan::own_and_keep(self, i);
+        let keep = keep && !self.paint.is_capturing_retained();
         let rec = PaintRec {
             id: self.tree.nodes[i].id,
             epoch: self.tree.nodes[i].epoch,

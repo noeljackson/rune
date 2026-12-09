@@ -28,7 +28,7 @@ impl RuntimeCore {
             (false, false, false, false, false, false, false, false, false, false, false, false);
         let (mut ordered, mut above, mut link_help, mut icon_help, mut text_help, mut hover_alone, mut hover_share, mut hover_change, mut group_motion, mut hover_or_press, mut live_pixels, mut disabled) =
             (false, false, false, false, false, false, false, false, false, false, false, false);
-        let (mut explicit_cursor, mut hover_scale, mut group_scale, mut has_portal) = (false, false, false, false);
+        let (mut explicit_cursor, mut hover_scale, mut group_scale, mut has_portal, mut has_retained_layer) = (false, false, false, false, false);
         let mut versioned_shape_nodes = std::mem::take(&mut self.tree.versioned_shape_nodes);
         versioned_shape_nodes.clear();
         let mut input_indices = std::mem::take(&mut self.tree.input_indices);
@@ -57,6 +57,7 @@ impl RuntimeCore {
                         input_indices.portal_roots.push(node_idx);
                     }
                     any_loop |= r.looping.is_some();
+                    has_retained_layer |= r.retained_layer.is_some();
                 }
             }
             let mut press_hand = false;
@@ -133,6 +134,7 @@ impl RuntimeCore {
         }
         self.tree.has_dissolve = dissolve;
         self.tree.has_cache = cache;
+        self.tree.has_retained_layer = has_retained_layer;
         self.tree.has_pixel_aspect = pix;
         self.tree.has_drawn_layout = drawn_ly;
         self.tree.has_mount = mount;

@@ -100,12 +100,13 @@ pub(super) struct NodeFinish<'a> {
 impl RuntimeCore {
     #[inline(always)]
     pub(super) fn begin_paint_frame(&mut self, s: f32) -> PaintFrameInit {
+        self.begin_retained_paint();
         self.keep_swap();
         self.instances.clear();
         // Quads a text hasn't drawn with for a while go, with the layouts they hold.
         self.paint.text_quads.begin_frame();
         self.paint.gradient_glyphs.begin_frame();
-        let mut pinned_pages = 0u32;
+        let mut pinned_pages = self.paint.pinned_retained_glyph_pages();
         for f in self.motion.flights() {
             for q in &f.glyphs {
                 if q.params[1] == KIND_GLYPH {
@@ -544,6 +545,7 @@ impl RuntimeCore {
             eprintln!("{}", crate::system_material::fallback_notice(fallen, total, self.paint.max_native_materials));
         }
         self.close_layers(None, &mut layers, &mut active_cache, &mut glyph_count);
+        self.finish_retained_paint();
         // A moving chip can enter a stationary pointer. Re-evaluate against this frame's
         // geometry without inventing pointer-move or drag events on animation frames. Tooltips
         // follow the hold this decides.
